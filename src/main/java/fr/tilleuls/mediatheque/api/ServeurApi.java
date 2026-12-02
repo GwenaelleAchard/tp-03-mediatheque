@@ -104,7 +104,9 @@ public class ServeurApi {
     private void router(HttpExchange echange) throws IOException {
         String methode = echange.getRequestMethod();
         String chemin = echange.getRequestURI().getPath();
-        if (chemin.equals("/") && methode.equals("GET")) {
+        if (methode.equals("OPTIONS") && chemin.startsWith("/api/")) {
+            preflight(echange);
+        } else if (chemin.equals("/") && methode.equals("GET")) {
             accueil(echange);
         } else if (chemin.equals("/health") && methode.equals("GET")) {
             repondre(echange, 200, Map.of("status", "UP"));
@@ -262,14 +264,29 @@ public class ServeurApi {
 
     private void envoyer(HttpExchange echange, int statut, String type, byte[] corps) throws IOException {
         echange.getResponseHeaders().set("Content-Type", type);
-        // Le portail de la ville appelle l'API depuis le navigateur
-        echange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        // Pour le support : savoir quelle version tourne sans avoir accès au serveur
-        echange.getResponseHeaders().set("Server", "Mediatheque-API/1.4.0");
-        echange.getResponseHeaders().set("X-Powered-By", "Java/" + System.getProperty("java.version"));
+        echange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        echange.getResponseHeaders().set("X-Frame-Options", "DENY");
+        echange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        echange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        echange.getResponseHeaders().set("Cache-Control", "no-store");
+        // Seul le portail de la ville est autorisé à appeler l'API depuis un navigateur.
+        echange.getResponseHeaders().set("Access-Control-Allow-Origin", "https://portail.ville-les-tilleuls.example");
         echange.sendResponseHeaders(statut, corps.length);
         try (OutputStream sortie = echange.getResponseBody()) {
             sortie.write(corps);
         }
+    }
+
+    private void preflight(HttpExchange echange) throws IOException {
+        String origine = echange.getRequestHeaders().getFirst("Origin");
+        if (!"https://portail.ville-les-tilleuls.example".equals(origine)) {
+            repondre(echange, 403, new Erreur("Origine non autorisée"));
+            return;
+        }
+        echange.getResponseHeaders().set("Access-Control-Allow-Origin", origine);
+        echange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        echange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+        echange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        echange.sendResponseHeaders(204, -1);
     }
 }
