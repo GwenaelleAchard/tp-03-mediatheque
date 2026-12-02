@@ -1,0 +1,1 @@
+10035	IGNORE	L'API locale est servie en HTTP pour les tests CI; HSTS sera impose par la terminaison HTTPS du portail en production.
