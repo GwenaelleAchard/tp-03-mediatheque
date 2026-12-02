@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Le catalogue des documents de la médiathèque.
@@ -14,9 +15,13 @@ import java.util.Optional;
 public class Catalogue {
 
     private final List<Document> documents = new ArrayList<>();
+    private final List<DocumentIndexe> index = new CopyOnWriteArrayList<>();
+
+    private record DocumentIndexe(Document document, String titreNormalise) {}
 
     public synchronized void ajouter(Document document) {
         documents.add(document);
+        index.add(new DocumentIndexe(document, sansAccents(document.titre())));
     }
 
     public Optional<Document> parCode(String code) {
@@ -30,12 +35,12 @@ public class Catalogue {
      *
      * @return au plus {@code maximum} documents, dans l'ordre du catalogue
      */
-    public synchronized List<Document> rechercherParTitre(String texte, int maximum) {
+    public List<Document> rechercherParTitre(String texte, int maximum) {
         String recherche = sansAccents(texte);
         List<Document> resultats = new ArrayList<>();
-        for (Document document : documents) {
-            if (sansAccents(document.titre()).contains(recherche)) {
-                resultats.add(document);
+        for (DocumentIndexe entree : index) {
+            if (entree.titreNormalise().contains(recherche)) {
+                resultats.add(entree.document());
                 if (resultats.size() == maximum) {
                     break;
                 }

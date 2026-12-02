@@ -154,3 +154,76 @@ jobs:
             target/api-reports/
             api.log
           if-no-files-found: warn
+
+  performance:
+    needs: tests-api
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Installer Apache JMeter 5.6.3
+        run: |
+          curl -fsSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz -o apache-jmeter.tgz
+          tar -xzf apache-jmeter.tgz
+
+      - name: Construire le jar
+        run: ./mvnw -B -DskipTests package
+
+      - name: Démarrer l'API
+        run: |
+          java -jar target/mediatheque-api.jar > api.log 2>&1 &
+          echo $! > api.pid
+
+      - name: Attendre l'API
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "L'API n'a pas répondu sur /health après 60 secondes" >&2
+          exit 1
+
+      - name: Test de charge avec 20 usagers
+        run: |
+          rm -rf resultats.jtl rapport-jmeter
+          apache-jmeter-5.6.3/bin/jmeter -n \
+            -t perf/recherche.jmx \
+            -Jutilisateurs=20 \
+            -Jiterations=50 \
+            -l resultats.jtl \
+            -e -o rapport-jmeter
+
+      - name: Vérifier le P95 inférieur à 300 ms
+        run: |
+          p95=$(jq -r '.Total.pct2ResTime' rapport-jmeter/statistics.json)
+          throughput=$(jq -r '.Total.throughput' rapport-jmeter/statistics.json)
+          echo "P95: ${p95} ms"
+          echo "Débit: ${throughput} requêtes/s"
+          echo "p95_ms=${p95}" >> "$GITHUB_OUTPUT"
+          if ! awk -v p95="$p95" 'BEGIN { exit !(p95 < 300) }'; then
+            echo "Le P95 dépasse 300 ms (${p95} ms)" >&2
+            exit 1
+          fi
+
+      - name: Afficher les logs de l'API en cas d'échec
+        if: failure()
+        run: cat api.log
+
+      - name: Publier le rapport JMeter
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rapport-performance-jmeter
+          path: |
+            rapport-jmeter/
+            resultats.jtl
+            api.log
+          if-no-files-found: warn

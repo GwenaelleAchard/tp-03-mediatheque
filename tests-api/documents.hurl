@@ -52,4 +52,13 @@ HTTP 400
 header "Content-Type" contains "application/json"
 jsonpath "$.erreur" exists
 
+# Recherche de Germinal, absent de la médiathèque
+GET {{base}}/api/documents
+[QueryStringParams]
+titre: germinal
+HTTP 200
+[Asserts]
+jsonpath "$" isEmpty
+duration < 300
+
 
